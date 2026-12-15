@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101218">
+  <title>MotoLife 智慧機車管家</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <aside>
+    <div class="brand">Moto<span>Life</span><small>你的騎乘生活紀錄 App</small></div>
+    <nav id="nav" aria-label="主要功能">
+      <button data-page="home">首頁</button>
+      <button data-page="garage">車庫</button>
+      <button data-page="fuel">加油</button>
+      <button data-page="expense">支出</button>
+      <button data-page="stats">分析</button>
+      <button data-page="trip">旅程</button>
+      <button data-page="reminder">提醒</button>
+      <button data-page="records">紀錄</button>
+    </nav>
+    <div class="aside-links">
+      <a href="/docs" target="_blank">API 文件 ↗</a>
+      <small>FastAPI · CSV 資料儲存</small>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div>
+        <small class="eyebrow">RIDE CLUB / SMART GARAGE</small>
+        <h1 id="heading">首頁</h1>
+      </div>
+      <button id="weather" class="ghost">✨ 特效</button>
+    </header>
+    <div id="status" role="status"></div>
+    <section id="content"></section>
+    <footer>MOTOLIFE · RIDER CLUB EDITION</footer>
+  </main>
+
+  <div id="snow" aria-hidden="true"></div>
+  <script src="./storage.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
