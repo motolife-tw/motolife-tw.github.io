@@ -21,8 +21,7 @@
       <button data-page="records">紀錄</button>
     </nav>
     <div class="aside-links">
-      <a href="/docs" target="_blank">API 文件 ↗</a>
-      <small>FastAPI · CSV 資料儲存</small>
+      <small>FastAPI 雲端模式 · CSV 備份</small>
     </div>
   </aside>
 
@@ -32,6 +31,7 @@
         <small class="eyebrow">RIDE CLUB / SMART GARAGE</small>
         <h1 id="heading">首頁</h1>
       </div>
+      <button id="syncButton" class="ghost">☁ 資料同步</button>
       <button id="weather" class="ghost">✨ 特效</button>
     </header>
     <div id="status" role="status"></div>
@@ -40,7 +40,9 @@
   </main>
 
   <div id="snow" aria-hidden="true"></div>
+  <script src="./config.js"></script>
   <script src="./storage.js"></script>
   <script src="./app.js"></script>
+  <script src="./manage.js"></script>
 </body>
 </html>
