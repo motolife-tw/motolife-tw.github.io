@@ -7,8 +7,44 @@ let cloudCode=localStorage.getItem(syncKey)||'', cloudVersion=null, cloudRecords
 const config=window.MOTOLIFE_CLOUD||{};
 const configured=()=>/^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(config.url||'');
 function codeValid(c){return /^[a-f0-9]{64}$/.test(c)}
-function newCode(){return Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('')}
-async function backend(path,body){if(!configured())throw Error('尚未設定 FastAPI 雲端後端，請先完成部署設定。');let r;try{r=await fetch(config.url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});}catch{throw Error('無法連接 FastAPI，請確認網路並稍後同步。')}let j;try{j=await r.json()}catch{throw Error('後端尚未就緒，請稍後再試。')}if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'雲端連線失敗，資料未確認儲存。');return j}
+// 12-character codes are case-sensitive; old 64-hex secrets remain valid.
+const displayKey='motolife.sync.display.v3';
+const shortAlphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+function newCode(){
+  let out='';
+  while(out.length<12){
+    for(const b of crypto.getRandomValues(new Uint8Array(24))){
+      if(b<248&&out.length<12)out+=shortAlphabet[b%62];
+    }
+  }
+  return out;
+}
+function shortStrong(c){
+  return /^[A-Za-z0-9]{12}$/.test(c)&&/[A-Z]/.test(c)&&/[a-z]/.test(c)&&/[0-9]/.test(c)
+    &&new Set(c).size>=8&&!/(1234|4321|abcd|qwer|password|motolife|1111|0000)/i.test(c);
+}
+function autoCode(){let c;do{c=newCode()}while(!shortStrong(c));return c}
+async function deriveCode(raw){
+  const c=String(raw).trim();
+  if(/^[A-Fa-f0-9]{64}$/.test(c))return c.toLowerCase();
+  if(!/^[A-Za-z0-9]{12}$/.test(c))throw Error('請輸入 12 位英數同步碼或原本的 64 位同步碼（區分大小寫）。');
+  if(!crypto.subtle)throw Error('請使用 HTTPS 網址與新版瀏覽器。');
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',enc.encode(c),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('MotoLife/SYNC/v3/12-char'),iterations:600000,hash:'SHA-256'},key,256);
+  return Array.from(new Uint8Array(bits),b=>b.toString(16).padStart(2,'0')).join('');
+}
+function visibleCode(){
+  try{let v=JSON.parse(localStorage.getItem(displayKey)||'null');if(v&&v.key===cloudCode&&typeof v.display==='string')return v.display}catch{}
+  return cloudCode;
+}
+function rememberCode(key,display){
+  localStorage.setItem(syncKey,key);
+  localStorage.setItem(displayKey,JSON.stringify({key,display}));
+  cloudCode=key;
+}
+
+async function backend(path,body){if(!configured())throw Error('尚未設定 FastAPI 雲端後端，請先完成部署設定。');let r;try{r=await fetch(config.url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});}catch{throw Error('無法連接 FastAPI，請確認網路並稍後同步。')}let j;try{j=await r.json()}catch{throw Error('後端尚未就緒，請稍後再試。')}if(!r.ok){let e=Error(typeof j.detail==='string'?j.detail:'雲端連線失敗，資料未確認儲存。');e.status=r.status;throw e}return j}
 async function rpc(action,code,records=null,version=null){if(!codeValid(code))throw Error('同步碼格式錯誤');return backend('/api/sync',{action,code,records,version})}
 let cloudDashboard=null;
 function acceptCloud(j){cloudRecords=normalize(j.records);cloudVersion=j.version;cloudDashboard=j.dashboard;return cloudDashboard}
