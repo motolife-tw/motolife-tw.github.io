@@ -7,7 +7,7 @@ let cloudCode=localStorage.getItem(syncKey)||'', cloudVersion=null, cloudRecords
 const config=window.MOTOLIFE_CLOUD||{};
 const configured=()=>/^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(config.url||'');
 function codeValid(c){return /^[a-f0-9]{64}$/.test(c)}
-// 12-character codes are case-sensitive; old 64-hex secrets remain valid.
+// Only 12-character user input; stored legacy credentials remain usable for one-time migration.
 const displayKey='motolife.sync.display.v3';
 const shortAlphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 function newCode(){
@@ -26,8 +26,7 @@ function shortStrong(c){
 function autoCode(){let c;do{c=newCode()}while(!shortStrong(c));return c}
 async function deriveCode(raw){
   const c=String(raw).trim();
-  if(/^[A-Fa-f0-9]{64}$/.test(c))return c.toLowerCase();
-  if(!/^[A-Za-z0-9]{12}$/.test(c))throw Error('請輸入 12 位英數同步碼或原本的 64 位同步碼（區分大小寫）。');
+  if(!/^[A-Za-z0-9]{12}$/.test(c))throw Error('請輸入 12 位英數同步碼（區分大小寫）。');
   if(!crypto.subtle)throw Error('請使用 HTTPS 網址與新版瀏覽器。');
   const enc=new TextEncoder();
   const key=await crypto.subtle.importKey('raw',enc.encode(c),'PBKDF2',false,['deriveBits']);
@@ -38,6 +37,7 @@ function visibleCode(){
   try{let v=JSON.parse(localStorage.getItem(displayKey)||'null');if(v&&v.key===cloudCode&&typeof v.display==='string')return v.display}catch{}
   return cloudCode;
 }
+function connectedShort(){return !!cloudCode&&/^[A-Za-z0-9]{12}$/.test(visibleCode())}
 function rememberCode(key,display){
   localStorage.setItem(syncKey,key);
   localStorage.setItem(displayKey,JSON.stringify({key,display}));
