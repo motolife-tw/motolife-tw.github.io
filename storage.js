@@ -44,7 +44,72 @@ function rememberCode(key,display){
   cloudCode=key;
 }
 
-async function backend(path,body){if(!configured())throw Error('尚未設定 FastAPI 雲端後端，請先完成部署設定。');let r;try{r=await fetch(config.url+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});}catch{throw Error('無法連接 FastAPI，請確認網路並稍後同步。')}let j;try{j=await r.json()}catch{throw Error('後端尚未就緒，請稍後再試。')}if(!r.ok){let e=Error(typeof j.detail==='string'?j.detail:'雲端連線失敗，資料未確認儲存。');e.status=r.status;throw e}return j}
+// Wake Render on demand, not in the background. Never replay a write.
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+let backendReadyAt=0, backendReadyTask=null;
+const readyTTL=10*60*1000;
+function apiError(message,status=0,retryable=false){
+  const e=Error(message);e.status=status;e.retryable=retryable;return e;
+}
+async function timedFetchJSON(url, options, timeout){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  try{
+    const response=await fetch(url,{...options,signal:controller.signal,cache:'no-store'});
+    let json;
+    try{json=await response.json()}catch{
+      throw apiError('伺服器尚未就緒，請稍候再試。',response.status,true);
+    }
+    return {response,json};
+  }catch(e){
+    if(e.status!==undefined)throw e;
+    throw apiError('網路連線逾時或中斷。',0,true);
+  }finally{clearTimeout(timer)}
+}
+async function ensureBackend(){
+  if(!configured())throw Error('尚未設定 FastAPI 雲端後端，請先完成部署設定。');
+  if(backendReadyAt&&Date.now()-backendReadyAt<readyTTL)return;
+  if(backendReadyTask)return backendReadyTask;
+  backendReadyTask=(async()=>{
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const {response,json}=await timedFetchJSON(config.url+'/health',{method:'GET'},attempt===0?65000:25000);
+        if(!response.ok||json?.status!=='ok')throw apiError('後端尚未就緒。',response.status,true);
+        if(json.configured!==true)throw apiError('後端尚未完成資料庫設定，請聯絡管理者。');
+        backendReadyAt=Date.now();return;
+      }catch(e){
+        if(!e.retryable)throw e;
+        if(attempt===1)throw Error('雲端後端暫時無法連線。請確認網路，稍後按「重新連線」或「立即同步」。');
+        await delay(1500);
+      }
+    }
+  })();
+  try{return await backendReadyTask}finally{backendReadyTask=null}
+}
+async function backend(path,body){
+  const readOnly=path==='/api/sync'&&body.action==='read';
+  const request={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
+  for(let attempt=0;attempt<(readOnly?2:1);attempt++){
+    // The health check precedes the POST; failures here cannot have saved a record.
+    await ensureBackend();
+    try{
+      const {response:r,json:j}=await timedFetchJSON(config.url+path,request,30000);
+      if(!r.ok)throw apiError(typeof j.detail==='string'?j.detail:'雲端連線失敗。',r.status,r.status===408||r.status===429||r.status>=500);
+      if(!j||!j.records||!Number.isInteger(j.version)||!j.dashboard)throw apiError('後端回傳格式錯誤。',r.status,true);
+      backendReadyAt=Date.now();return j;
+    }catch(e){
+      if(!e.retryable)throw e;
+      backendReadyAt=0;
+      if(!readOnly){
+        // A sent write could have succeeded before its response was lost.
+        if(path==='/api/mutate'||body.action==='write')cloudVersion=null;
+        throw Error('未能確認操作結果，系統不會自動重送。請先使用「立即同步」確認資料再操作'+(body.action==='create'?'；如建立同步碼，可用剛才的同步碼嘗試連接。':'。'));
+      }
+      if(attempt===1)throw Error('暫時無法讀取雲端資料。請稍後重新連線；原資料未被刪除。');
+      await delay(1500);
+    }
+  }
+}
 async function rpc(action,code,records=null,version=null){if(!codeValid(code))throw Error('同步碼格式錯誤');return backend('/api/sync',{action,code,records,version})}
 let cloudDashboard=null;
 function acceptCloud(j){cloudRecords=normalize(j.records);cloudVersion=j.version;cloudDashboard=j.dashboard;return cloudDashboard}

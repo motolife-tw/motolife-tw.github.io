@@ -32,7 +32,23 @@ if(page==='trip'){content.innerHTML=panel('旅程模擬器',`<div class="hero pa
 if(page==='reminder'){let notices=data.reminders.map(r=>{let v=r.type==='保養里程'?r.due_km-data.odometer:Math.ceil((new Date(r.due_date+'T00:00:00')-new Date(today()+'T00:00:00'))/86400000);return `<div class=badge>${esc(r.label)}：${v<=0?'已到期':'剩餘 '+fmt(v)+(r.type==='保養里程'?' km':' 天')}</div>`}).join('');content.innerHTML=panel('保養與保險提醒',`<form id=reminderForm><label>提醒類型<select name=type><option>保養里程</option><option>保險到期</option></select></label><label>提醒內容<input name=label required></label>${num('due_km','預計保養里程（保險填 0）',2000,1)}${dateField('due_date','到期日期')}<button class="primary wide">新增提醒</button></form>`)+panel('愛車待辦',notices||'<p>尚無提醒。</p>');$('#reminderForm').onsubmit=e=>{e.preventDefault();let v=Object.fromEntries(new FormData(e.target));v.due_km=Number(v.due_km);send('reminder',v)}}
 if(page==='records'){content.innerHTML=panel('加油紀錄',managedTable('fuel',data.fuel,fuelCols)+'<p><a href=/api/export/fuel>下載加油 CSV</a></p>')+panel('其他支出',managedTable('expenses',data.expenses,expCols)+'<p><a href=/api/export/expenses>下載支出 CSV</a></p>')+panel('提醒紀錄',managedTable('reminders',data.reminders,[['type','類型'],['label','內容'],['due_km','里程'],['due_date','日期']])+'<a href=/api/export/reminders>下載提醒 CSV</a>')}
 }
-function status(t,ok){$('#status').textContent=t;$('#status').className=t?(ok?'ok':'error'):''}
-async function send(kind,v,refresh=true){if(busy)return false;busy=true;let buttons=[...document.querySelectorAll('form button')];buttons.forEach(b=>b.disabled=true);try{let r=await localApi('/api/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});let j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'欄位格式錯誤，請確認數值。');data=j;status('紀錄已儲存',true);if(refresh)render();return true}catch(e){status(e.message,false);return false}finally{if(refresh||$('#status').className==='error')busy=false;buttons.forEach(b=>b.disabled=false)}}
+function status(t,ok){$('#status').textContent=t;$('#status').className=t?(ok==='loading'?'connecting':ok?'ok':'error'):''}
+async function send(kind,v,refresh=true){if(busy)return false;busy=true;if(cloudCode)status('正在連接並處理紀錄，請稍候…','loading');let buttons=[...document.querySelectorAll('form button')];buttons.forEach(b=>b.disabled=true);try{let r=await localApi('/api/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});let j=await r.json();if(!r.ok)throw Error(typeof j.detail==='string'?j.detail:'欄位格式錯誤，請確認數值。');data=j;status('紀錄已儲存',true);if(refresh)render();return true}catch(e){status(e.message,false);return false}finally{if(refresh||$('#status').className==='error')busy=false;buttons.forEach(b=>b.disabled=false)}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-page],[data-go]');if(b&&data&&!busy){page=b.dataset.page||b.dataset.go;status('');render()}});$('#weather').onclick=()=>{let s=$('#snow');if(s.children.length){s.innerHTML='';$('#weather').textContent='✨ 特效';return}s.innerHTML=Array.from({length:36},()=>`<span class=flake style="left:${Math.random()*100}%;animation-duration:${5+Math.random()*7}s;animation-delay:-${Math.random()*10}s;font-size:${8+Math.random()*12}px">✦</span>`).join('');$('#weather').textContent='關閉特效'};
-localApi('/api/dashboard').then(async r=>{let j=await r.json();if(!r.ok)throw Error(j.detail||'讀取失敗');return j}).then(j=>{data=j;render()}).catch(e=>status(e.message,false));
+async function startDashboard(){
+  if(busy)return;
+  busy=true;
+  if(cloudCode)status('正在連接雲端，免費後端可能需要約 1 分鐘啟動，請稍候…','loading');
+  try{
+    const r=await localApi('/api/dashboard'), j=await r.json();
+    if(!r.ok)throw Error(j.detail||'讀取失敗');
+    data=j;render();status(cloudCode?'雲端資料已連接':'',true);
+  }catch(e){
+    status(e.message,false);
+    if(!data){
+      content.innerHTML='<article class="panel"><p>尚未取得資料。原有紀錄不會因連線失敗而被清除。</p><button type="button" class="primary" id="retryDashboard">重新連線</button></article>';
+      document.querySelector('#retryDashboard').onclick=startDashboard;
+    }
+  }finally{busy=false}
+}
+startDashboard();
